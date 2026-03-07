@@ -1,6 +1,7 @@
 import json
 import os
 from copy import deepcopy
+from datetime import date, datetime
 from typing import Any
 
 from apps.adaptive_workouts.models import WorkoutProfile
@@ -36,6 +37,15 @@ class AIGenerationError(Exception):
     pass
 
 
+ALLOWED_EXERCISES = ("Push-ups", "Pull-ups", "Squats", "Plank")
+
+
+def _json_default(value: Any) -> str:
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    return str(value)
+
+
 def _openai_client():
     try:
         from openai import OpenAI
@@ -69,6 +79,8 @@ def _validate_exercise(exercise: dict[str, Any]) -> dict[str, Any]:
     rest_seconds = int(exercise["rest_seconds"])
     if not name or sets <= 0 or not reps or rest_seconds < 0:
         raise AIGenerationError("Exercise payload is invalid.")
+    if name not in ALLOWED_EXERCISES:
+        raise AIGenerationError("Only Push-ups, Pull-ups, Squats, and Plank are allowed.")
     return {
         "name": name,
         "sets": sets,
@@ -154,53 +166,31 @@ def _base_session(home_exercises: list[dict[str, Any]], day: int, focus: str) ->
     }
 
 
+def _locked_exercises(sets: int, reps: str, rest_seconds: int, note: str) -> list[dict[str, Any]]:
+    return [
+        {"name": "Push-ups", "sets": sets, "reps": reps, "rest_seconds": rest_seconds, "progression_note": note},
+        {"name": "Pull-ups", "sets": max(3, sets - 1), "reps": reps, "rest_seconds": rest_seconds + 15, "progression_note": note},
+        {"name": "Squats", "sets": sets + 1, "reps": reps, "rest_seconds": max(45, rest_seconds - 15), "progression_note": note},
+        {"name": "Plank", "sets": 3, "reps": "30-60 sec", "rest_seconds": 45, "progression_note": "Add 5 seconds weekly with neutral spine."},
+    ]
+
+
 def build_fallback_plan(profile: WorkoutProfile, weekly_focus: str = "Fallback Home Progression") -> dict[str, Any]:
-    has_bands = bool(profile.equipment_available.get("resistance_bands"))
-    has_dumbbells = bool(profile.equipment_available.get("dumbbells"))
-    has_pullup_bar = bool(profile.equipment_available.get("pull_up_bar"))
-
-    push = [
-        {"name": "Push-ups", "sets": 4, "reps": "8-15", "rest_seconds": 60, "progression_note": "Add reps weekly."},
-        {"name": "Pike Push-ups", "sets": 3, "reps": "6-12", "rest_seconds": 75, "progression_note": "Slow 3-second lowering."},
-    ]
-    pull = [
-        {"name": "Doorframe Rows", "sets": 4, "reps": "8-12", "rest_seconds": 60, "progression_note": "Pause at top 1 second."},
-        {"name": "Reverse Snow Angels", "sets": 3, "reps": "12-20", "rest_seconds": 45, "progression_note": "Control tempo."},
-    ]
-    legs = [
-        {"name": "Bodyweight Squats", "sets": 4, "reps": "12-20", "rest_seconds": 60, "progression_note": "Add tempo 3-1-1."},
-        {"name": "Reverse Lunges", "sets": 3, "reps": "10-14/leg", "rest_seconds": 60, "progression_note": "Increase range each week."},
-    ]
-    core = [
-        {"name": "Plank", "sets": 3, "reps": "30-60 sec", "rest_seconds": 45, "progression_note": "Add 5 seconds weekly."},
-        {"name": "Dead Bug", "sets": 3, "reps": "10-14/side", "rest_seconds": 45, "progression_note": "Keep lower back flat."},
-    ]
-
-    if has_pullup_bar:
-        pull.insert(
-            0,
-            {"name": "Pull-ups or Assisted Pull-ups", "sets": 4, "reps": "4-10", "rest_seconds": 90, "progression_note": "Add one rep per week."},
+    sessions = []
+    for day in range(1, profile.available_days_per_week + 1):
+        sessions.append(
+            _base_session(
+                _locked_exercises(
+                    sets=4,
+                    reps="8-12",
+                    rest_seconds=60,
+                    note="Add 1 rep weekly while maintaining clean form.",
+                ),
+                day,
+                "Push/Pull/Legs",
+            )
         )
-    if has_bands:
-        push.append(
-            {"name": "Band Chest Press", "sets": 3, "reps": "10-15", "rest_seconds": 60, "progression_note": "Step farther for tension."}
-        )
-    if has_dumbbells:
-        legs.append(
-            {"name": "Goblet Squat", "sets": 4, "reps": "8-12", "rest_seconds": 75, "progression_note": "Increase load slowly."}
-        )
-
-    templates = [
-        _base_session(push + core, 1, "Push + Core"),
-        _base_session(pull + core, 2, "Pull + Core"),
-        _base_session(legs + core, 3, "Legs + Conditioning"),
-        _base_session(push + pull, 4, "Upper Body Balance"),
-        _base_session(legs + core, 5, "Lower Body + Core"),
-    ]
-    return {
-        "weekly_focus": weekly_focus,
-        "sessions": templates[: profile.available_days_per_week],
-    }
+    return {"weekly_focus": weekly_focus, "sessions": sessions}
 
 
 def generate_initial_plan(profile: WorkoutProfile) -> dict[str, Any]:
@@ -214,12 +204,13 @@ def generate_initial_plan(profile: WorkoutProfile) -> dict[str, Any]:
             "No gym machines",
             "No barbell or heavy equipment",
             "Allow bodyweight/resistance bands/dumbbells optional/pull-up bar optional",
+            "Allowed exercises only: Push-ups, Pull-ups, Squats, Plank",
         ],
     }
     try:
-        plan = _chat_json(INITIAL_SYSTEM_PROMPT, json.dumps(payload))
+        plan = _chat_json(INITIAL_SYSTEM_PROMPT, json.dumps(payload, default=_json_default))
         return validate_plan_payload(plan, profile.available_days_per_week)
-    except AIGenerationError:
+    except (AIGenerationError, TypeError, ValueError):
         return build_fallback_plan(profile)
 
 
@@ -242,10 +233,11 @@ def generate_adaptive_plan(
             "Home workouts only",
             "No gym machines",
             "No barbell or heavy equipment",
+            "Allowed exercises only: Push-ups, Pull-ups, Squats, Plank",
         ],
     }
     try:
-        plan = _chat_json(ADAPTIVE_UPDATE_SYSTEM_PROMPT, json.dumps(payload))
+        plan = _chat_json(ADAPTIVE_UPDATE_SYSTEM_PROMPT, json.dumps(payload, default=_json_default))
         return validate_plan_payload(plan, profile.available_days_per_week)
-    except AIGenerationError:
+    except (AIGenerationError, TypeError, ValueError):
         return build_fallback_plan(profile, weekly_focus="Adaptive Deload Fallback")

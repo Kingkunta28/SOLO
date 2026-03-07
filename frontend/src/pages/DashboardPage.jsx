@@ -18,8 +18,10 @@ function DashboardPage() {
   const [error, setError] = useState("");
   const [relapseOpen, setRelapseOpen] = useState(false);
 
-  const loadDashboard = async () => {
-    setLoading(true);
+  const loadDashboard = async (showLoader = true) => {
+    if (showLoader) {
+      setLoading(true);
+    }
     try {
       const response = await api.get("/dashboard/");
       setData(response.data);
@@ -27,19 +29,21 @@ function DashboardPage() {
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to load dashboard.");
     } finally {
-      setLoading(false);
+      if (showLoader) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    loadDashboard();
+    loadDashboard(true);
   }, []);
 
   const handleCompleteQuest = async (questId) => {
     setActionLoading(true);
     try {
       await api.post(`/quests/${questId}/complete/`);
-      await loadDashboard();
+      await loadDashboard(false);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not complete quest.");
     } finally {
@@ -51,7 +55,7 @@ function DashboardPage() {
     setActionLoading(true);
     try {
       await api.post("/retention/relapse/", { trigger_text: triggerText });
-      await loadDashboard();
+      await loadDashboard(false);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not log reflection.");
     } finally {
