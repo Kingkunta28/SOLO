@@ -4,7 +4,8 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
-from apps.game.models import Badge, Profile, Quest, XPHistory
+from apps.game.models import Profile, Quest, XPHistory
+from apps.game.services.badge_service import check_quest_badges
 from apps.game.services.progression import add_xp, maybe_award_weekly_boss
 
 DAILY_QUEST_POOL = [
@@ -104,9 +105,7 @@ def complete_quest_for_user(user, quest: Quest):
 
     add_xp(profile, quest.xp_reward, XPHistory.SOURCE_QUEST)
 
-    completed_count = Quest.objects.filter(user=user, completed=True).count()
-    if completed_count >= 10:
-        Badge.objects.get_or_create(user=user, name="10 Quests Completed")
+    check_quest_badges(user)
 
     maybe_award_weekly_boss(profile)
     return quest, True

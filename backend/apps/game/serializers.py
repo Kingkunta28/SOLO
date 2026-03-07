@@ -1,8 +1,7 @@
 from django.contrib.auth.models import User
 from rest_framework import serializers
 
-from apps.game.models import Badge, Profile, Quest, Reflection, XPHistory
-from apps.game.services.badges import ALL_BADGES
+from apps.game.models import Badge, Profile, Quest, Reflection, UserBadge, XPHistory
 from apps.game.services.progression import rank_for_level, xp_required_for_level
 
 
@@ -27,16 +26,27 @@ class XPHistorySerializer(serializers.ModelSerializer):
         fields = ("id", "delta", "total_xp", "source", "created_at")
 
 
-class BadgeStateSerializer(serializers.Serializer):
-    name = serializers.CharField()
-    unlocked = serializers.BooleanField()
-    unlocked_at = serializers.DateTimeField(allow_null=True)
-
-
 class BadgeSerializer(serializers.ModelSerializer):
     class Meta:
         model = Badge
-        fields = ("id", "name", "unlocked_at")
+        fields = (
+            "id",
+            "name",
+            "description",
+            "icon",
+            "category",
+            "requirement_type",
+            "requirement_value",
+            "created_at",
+        )
+
+
+class UserBadgeSerializer(serializers.ModelSerializer):
+    badge = BadgeSerializer()
+
+    class Meta:
+        model = UserBadge
+        fields = ("badge", "unlocked_at")
 
 
 class ProfileSerializer(serializers.ModelSerializer):
@@ -113,20 +123,5 @@ class DashboardSerializer(serializers.Serializer):
     daily_quests = QuestSerializer(many=True)
     reflections = ReflectionSerializer(many=True)
     xp_history = XPHistorySerializer(many=True)
-    badges = BadgeStateSerializer(many=True)
+    badges = serializers.JSONField()
     weekly_goal = serializers.IntegerField()
-
-    @staticmethod
-    def badge_state_for_user(user):
-        unlocked = {b.name: b for b in user.badges.all()}
-        state = []
-        for badge_name in ALL_BADGES:
-            badge = unlocked.get(badge_name)
-            state.append(
-                {
-                    "name": badge_name,
-                    "unlocked": badge is not None,
-                    "unlocked_at": badge.unlocked_at if badge else None,
-                }
-            )
-        return state

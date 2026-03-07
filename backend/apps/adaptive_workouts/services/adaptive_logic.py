@@ -11,7 +11,8 @@ from apps.adaptive_workouts.models import PerformanceLog, WorkoutPlan, WorkoutPr
 from apps.adaptive_workouts.services.ai_engine import generate_adaptive_plan, generate_initial_plan
 from apps.game.models import Profile as GameProfile
 from apps.game.models import XPHistory
-from apps.game.services.progression import add_xp, ensure_badge
+from apps.game.services.badge_service import check_workout_badges
+from apps.game.services.progression import add_xp
 
 
 def classify_adaptive_status(avg_difficulty: float, fatigue_score: float) -> str:
@@ -119,7 +120,6 @@ def _award_session_rewards(workout_profile: WorkoutProfile) -> None:
 def _award_week_completion_rewards(workout_profile: WorkoutProfile) -> None:
     profile = _game_profile_for_user(workout_profile.user)
     add_xp(profile, 200, XPHistory.SOURCE_MANUAL)
-    ensure_badge(workout_profile.user, "Home Warrior")
 
 
 @transaction.atomic
@@ -169,6 +169,7 @@ def complete_workout_session(
         perceived_difficulty=difficulty,
         notes=notes.strip(),
     )
+    check_workout_badges(profile.user)
 
     _award_session_rewards(profile)
 

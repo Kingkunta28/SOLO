@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../api/api";
-import BadgeGrid from "../components/BadgeGrid";
+import BadgeGrid from "../components/badges/BadgeGrid";
+import BadgeUnlockPopup from "../components/badges/BadgeUnlockPopup";
 import Card from "../components/Card";
 import QuestList from "../components/QuestList";
 import RelapseModal from "../components/RelapseModal";
@@ -17,14 +18,37 @@ function DashboardPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState("");
   const [relapseOpen, setRelapseOpen] = useState(false);
+  const [badgeData, setBadgeData] = useState(null);
+  const [newBadge, setNewBadge] = useState(null);
+  const knownUnlockedRef = useRef(new Set());
 
-  const loadDashboard = async (showLoader = true) => {
+  const loadBadges = async ({ notifyUnlock = false } = {}) => {
+    const response = await api.get("/badges/");
+    const payload = response.data;
+    setBadgeData(payload);
+
+    const unlockedNames = new Set((payload.unlocked || []).map((item) => item.name));
+    if (knownUnlockedRef.current.size === 0) {
+      knownUnlockedRef.current = unlockedNames;
+      return;
+    }
+
+    if (notifyUnlock) {
+      const justUnlocked = (payload.unlocked || []).find((item) => !knownUnlockedRef.current.has(item.name));
+      if (justUnlocked) {
+        setNewBadge(justUnlocked);
+      }
+    }
+    knownUnlockedRef.current = unlockedNames;
+  };
+
+  const loadDashboard = async (showLoader = true, notifyUnlock = false) => {
     if (showLoader) {
       setLoading(true);
     }
     try {
-      const response = await api.get("/dashboard/");
-      setData(response.data);
+      const [dashboardResponse] = await Promise.all([api.get("/dashboard/"), loadBadges({ notifyUnlock })]);
+      setData(dashboardResponse.data);
       setError("");
     } catch (err) {
       setError(err.response?.data?.detail || "Failed to load dashboard.");
@@ -36,14 +60,14 @@ function DashboardPage() {
   };
 
   useEffect(() => {
-    loadDashboard(true);
+    loadDashboard(true, false);
   }, []);
 
   const handleCompleteQuest = async (questId) => {
     setActionLoading(true);
     try {
       await api.post(`/quests/${questId}/complete/`);
-      await loadDashboard(false);
+      await loadDashboard(false, true);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not complete quest.");
     } finally {
@@ -55,7 +79,7 @@ function DashboardPage() {
     setActionLoading(true);
     try {
       await api.post("/retention/relapse/", { trigger_text: triggerText });
-      await loadDashboard(false);
+      await loadDashboard(false, true);
     } catch (err) {
       setError(err.response?.data?.detail || "Could not log reflection.");
     } finally {
@@ -70,7 +94,8 @@ function DashboardPage() {
     return <div className="page-center">{error || "No dashboard data."}</div>;
   }
 
-  const { profile, daily_quests: quests, reflections, xp_history: xpHistory, badges, weekly_goal: weeklyGoal } = data;
+  const { profile, daily_quests: quests, reflections, xp_history: xpHistory, weekly_goal: weeklyGoal } = data;
+  const badgeSummary = badgeData?.summary || {};
 
   return (
     <main className="dashboard">
@@ -143,8 +168,29 @@ function DashboardPage() {
           <StatsRadarChart profile={profile} />
         </Card>
 
-        <Card title="Badges">
-          <BadgeGrid badges={badges} />
+        <Card title="Badges" className="span-2">
+          <div className="mb-3 grid grid-cols-1 gap-2 md:grid-cols-3">
+            <div className="rounded-lg border border-slate-500/35 bg-slate-900/45 p-3">
+              <p className="text-xs uppercase tracking-wide text-slate-300">Total Unlocked</p>
+              <p className="text-lg font-semibold text-cyan-200">
+                {badgeSummary.total_unlocked || 0}/{badgeSummary.total_badges || 0}
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-500/35 bg-slate-900/45 p-3">
+              <p className="text-xs uppercase tracking-wide text-slate-300">Latest Badge</p>
+              <p className="text-sm font-semibold text-slate-100">{badgeSummary.latest_unlocked?.name || "None yet"}</p>
+            </div>
+            <div className="rounded-lg border border-slate-500/35 bg-slate-900/45 p-3">
+              <p className="text-xs uppercase tracking-wide text-slate-300">Next Target</p>
+              <p className="text-sm font-semibold text-slate-100">{badgeSummary.next_badge?.name || "All unlocked"}</p>
+              {badgeSummary.next_badge ? (
+                <p className="mt-1 text-xs text-slate-300">
+                  Progress: {badgeSummary.next_badge.progress_current}/{badgeSummary.next_badge.progress_total}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <BadgeGrid badgeData={badgeData} />
         </Card>
 
         <Card title="Reflection History" className="span-2">
@@ -166,6 +212,7 @@ function DashboardPage() {
         onSubmit={handleRelapse}
         loading={actionLoading}
       />
+      <BadgeUnlockPopup badge={newBadge} onClose={() => setNewBadge(null)} />
     </main>
   );
 }

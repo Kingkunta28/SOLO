@@ -1,7 +1,7 @@
 from django.utils import timezone
 
 from apps.game.models import Profile, Reflection
-from apps.game.services.progression import ensure_badge
+from apps.game.services.badge_service import check_streak_badges
 
 
 def increment_retention_for_today(profile):
@@ -20,10 +20,7 @@ def increment_retention_for_today(profile):
     profile.longest_streak = max(profile.longest_streak, profile.retention_streak)
     profile.save(update_fields=["retention_streak", "longest_streak", "last_retention_update"])
 
-    if profile.retention_streak >= 7:
-        ensure_badge(profile.user, "7 Day Retention")
-    if profile.retention_streak >= 30:
-        ensure_badge(profile.user, "30 Day Retention")
+    check_streak_badges(profile.user)
     return profile
 
 

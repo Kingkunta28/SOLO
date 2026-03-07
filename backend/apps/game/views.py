@@ -7,13 +7,13 @@ from rest_framework.views import APIView
 
 from apps.game.models import Profile, Quest
 from apps.game.serializers import (
-    DashboardSerializer,
     ProfileSerializer,
     QuestSerializer,
     ReflectionSerializer,
     RegisterSerializer,
     RelapseSerializer,
 )
+from apps.game.services.badge_service import badge_payload_for_user
 from apps.game.services.progression import check_and_reset_weekly_if_needed
 from apps.game.services.quests import complete_quest_for_user, generate_daily_quests_for_user
 from apps.game.services.retention import increment_retention_for_today, relapse_for_user
@@ -60,10 +60,15 @@ class DashboardAPIView(APIView):
                 }
                 for x in request.user.xp_history.all().order_by("created_at")
             ],
-            "badges": DashboardSerializer.badge_state_for_user(request.user),
+            "badges": badge_payload_for_user(request.user),
             "weekly_goal": 15,
         }
         return Response(payload)
+
+
+class BadgeListAPIView(APIView):
+    def get(self, request):
+        return Response(badge_payload_for_user(request.user), status=status.HTTP_200_OK)
 
 
 class QuestViewSet(viewsets.ReadOnlyModelViewSet):

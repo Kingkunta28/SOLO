@@ -4,8 +4,8 @@ from typing import Optional
 from django.db import transaction
 from django.utils import timezone
 
-from apps.game.models import Badge, Profile, XPHistory
-from apps.game.services.badges import ALL_BADGES
+from apps.game.models import Profile, XPHistory
+from apps.game.services.badge_service import check_level_badges, check_weekly_boss_badges
 
 LEVEL_STAT_FIELDS = (
     "strength",
@@ -33,23 +33,6 @@ def rank_for_level(level: int) -> str:
     return "Initiate"
 
 
-def ensure_badge(user, badge_name: str):
-    if badge_name not in ALL_BADGES:
-        return
-    Badge.objects.get_or_create(user=user, name=badge_name)
-
-
-def _unlock_level_badges(profile: Profile):
-    if profile.level >= 2:
-        ensure_badge(profile.user, "First Level Up")
-    if profile.level >= 10:
-        ensure_badge(profile.user, "Level 10")
-    if profile.level >= 25:
-        ensure_badge(profile.user, "Level 25")
-    if profile.level >= 50:
-        ensure_badge(profile.user, "Level 50")
-
-
 @transaction.atomic
 def add_xp(profile: Profile, amount: int, source: str = XPHistory.SOURCE_MANUAL) -> Profile:
     profile.xp += amount
@@ -71,7 +54,7 @@ def add_xp(profile: Profile, amount: int, source: str = XPHistory.SOURCE_MANUAL)
     )
 
     if leveled_up:
-        _unlock_level_badges(profile)
+        check_level_badges(profile.user)
     return profile
 
 
@@ -93,8 +76,8 @@ def check_and_reset_weekly_if_needed(profile: Profile):
 def maybe_award_weekly_boss(profile: Profile) -> Optional[Profile]:
     check_and_reset_weekly_if_needed(profile)
     if profile.weekly_completed >= 15:
+        check_weekly_boss_badges(profile.user)
         add_xp(profile, 200, XPHistory.SOURCE_WEEKLY_BOSS)
-        ensure_badge(profile.user, "Weekly Conqueror")
         profile.weekly_completed = 0
         profile.last_weekly_reset = timezone.now().date()
         profile.save(update_fields=["weekly_completed", "last_weekly_reset"])

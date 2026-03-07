@@ -86,10 +86,55 @@ class Reflection(models.Model):
 
 
 class Badge(models.Model):
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="badges")
-    name = models.CharField(max_length=100)
+    CATEGORY_LEVEL = "level"
+    CATEGORY_STREAK = "streak"
+    CATEGORY_QUESTS = "quests"
+    CATEGORY_WORKOUTS = "workouts"
+    CATEGORY_WEEKLY_BOSS = "weekly_boss"
+    CATEGORY_CHOICES = (
+        (CATEGORY_LEVEL, "Level"),
+        (CATEGORY_STREAK, "Streak"),
+        (CATEGORY_QUESTS, "Quests"),
+        (CATEGORY_WORKOUTS, "Workouts"),
+        (CATEGORY_WEEKLY_BOSS, "Weekly Boss"),
+    )
+
+    TYPE_LEVEL = "level"
+    TYPE_STREAK = "streak"
+    TYPE_QUESTS = "quests"
+    TYPE_WORKOUTS = "workouts"
+    TYPE_WEEKLY_BOSS = "weekly_boss"
+    REQUIREMENT_TYPE_CHOICES = (
+        (TYPE_LEVEL, "Level"),
+        (TYPE_STREAK, "Streak"),
+        (TYPE_QUESTS, "Quests"),
+        (TYPE_WORKOUTS, "Workouts"),
+        (TYPE_WEEKLY_BOSS, "Weekly Boss"),
+    )
+
+    name = models.CharField(max_length=120, unique=True)
+    description = models.TextField()
+    icon = models.CharField(max_length=64)
+    category = models.CharField(max_length=32, choices=CATEGORY_CHOICES)
+    requirement_type = models.CharField(max_length=32, choices=REQUIREMENT_TYPE_CHOICES)
+    requirement_value = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("requirement_value", "name")
+
+    def __str__(self):
+        return f"Badge<{self.name}>"
+
+
+class UserBadge(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="user_badges")
+    badge = models.ForeignKey(Badge, on_delete=models.CASCADE, related_name="user_badges")
     unlocked_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        unique_together = ("user", "name")
-        ordering = ("unlocked_at",)
+        unique_together = ("user", "badge")
+        ordering = ("-unlocked_at",)
+
+    def __str__(self):
+        return f"UserBadge<{self.user.username}:{self.badge.name}>"
