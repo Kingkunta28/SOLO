@@ -8,7 +8,7 @@ import "./styles.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AuthProvider>
         <App />
         <Toaster position="top-right" toastOptions={{ style: { background: "#020617", color: "#e2e8f0", border: "1px solid #155e75" } }} />
